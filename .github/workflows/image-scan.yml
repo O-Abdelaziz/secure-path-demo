@@ -1,0 +1,48 @@
+name: image-scan
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  image-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app image
+        run: docker build -t secure-path-demo:latest .
+      - name: Install Trivy 0.76.1 (checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_Linux-64bit.tar.gz
+          echo "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0  trivy_0.76.1_Linux-64bit.tar.gz" | sha256sum -c -
+          tar -xzf trivy_0.76.1_Linux-64bit.tar.gz trivy
+      - name: Scan the image for known vulnerabilities (report only)
+        run: |
+          "$RUNNER_TEMP/trivy" image --scanners vuln --quiet --format json \
+            --output "$RUNNER_TEMP/trivy.json" secure-path-demo:latest
+      - name: Write summary
+        if: always()
+        run: |
+          f="$RUNNER_TEMP/trivy.json"
+          total=$(jq '[.Results[].Vulnerabilities[]?] | length' "$f")
+          {
+            echo "### Image scan: $total known vulnerabilities in one app image"
+            echo
+            echo "Base image: \`$(head -1 Dockerfile | cut -d' ' -f2)\`"
+            echo
+            echo "| Severity | Count |"
+            echo "|---|---:|"
+            for s in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
+              echo "| $s | $(jq --arg s "$s" '[.Results[].Vulnerabilities[]? | select(.Severity == $s)] | length' "$f") |"
+            done
+            echo
+            echo "| Where | Count |"
+            echo "|---|---:|"
+            jq -r '.Results[] | "| \(.Target) | \([.Vulnerabilities[]?] | length) |"' "$f"
+            echo
+            echo "Report only: this check does not block. Findings go to the findings hub to be ranked."
+          } >> "$GITHUB_STEP_SUMMARY"
