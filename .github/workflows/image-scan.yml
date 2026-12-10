@@ -2,11 +2,13 @@ name: image-scan
 on:
   pull_request:
     branches: [main]
+    paths: [Dockerfile, package.json, package-lock.json]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: write
 jobs:
   image-scan:
     runs-on: ubuntu-latest
@@ -24,10 +26,13 @@ jobs:
         run: |
           "$RUNNER_TEMP/trivy" image --scanners vuln --quiet --format json \
             --output "$RUNNER_TEMP/trivy.json" secure-path-demo:latest
-      - name: Write summary
+      - name: Report the result
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          f="$RUNNER_TEMP/trivy.json"
+          f="$RUNNER_TEMP/trivy.json"; out="$RUNNER_TEMP/report.md"
           total=$(jq '[.Results[].Vulnerabilities[]?] | length' "$f")
           {
             echo "### Image scan: $total known vulnerabilities in one app image"
@@ -40,9 +45,13 @@ jobs:
               echo "| $s | $(jq --arg s "$s" '[.Results[].Vulnerabilities[]? | select(.Severity == $s)] | length' "$f") |"
             done
             echo
-            echo "| Where | Count |"
+            echo "| Where they are | Count |"
             echo "|---|---:|"
             jq -r '.Results[] | "| \(.Target) | \([.Vulnerabilities[]?] | length) |"' "$f"
             echo
-            echo "Report only: this check does not block. Findings go to the findings hub to be ranked."
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "Report only: this check does not block the merge. Findings go to the findings hub to be ranked."
+          } > "$out"
+          cat "$out" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$out"
+          fi
