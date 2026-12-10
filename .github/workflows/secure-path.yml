@@ -1,0 +1,22 @@
+# The security check every pull request must pass before it can merge.
+# A branch rule on main requires the "dependency-review" check to be green.
+name: secure-path
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write   # lets the check post a summary comment on the pull request
+
+jobs:
+  dependency-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Block new libraries with critical security flaws
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: critical
+          comment-summary-in-pr: always
