@@ -28,6 +28,7 @@ jobs:
       - name: Check the signed build record
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_FORCE_TTY: "110"   # print gh's full summary of what it checked
           IMAGE: ${{ inputs.image }}
         run: |
           if gh attestation verify "oci://$IMAGE" \
