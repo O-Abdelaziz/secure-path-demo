@@ -1,5 +1,5 @@
 # The security check every pull request must pass before it can merge.
-# A branch rule on main requires the "dependency-review" check to be green.
+# A rule on main requires the "dependency-review" and "secret-scan" checks to be green.
 name: secure-path
 
 on:
