@@ -1,0 +1,46 @@
+# Door 3: the only way into production. It deploys an image only if the image
+# has a signed build record from our build workflow on main. In a real setup,
+# this job is the only thing that holds the cloud deploy role.
+name: deploy
+run-name: Deploy ${{ inputs.image }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image to deploy, for example ghcr.io/o-abdelaziz/secure-path-demo:main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read        # read the image from ghcr.io
+  attestations: read    # read the signed build record
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to GitHub's registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Check the signed build record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image }}
+        run: |
+          if gh attestation verify "oci://$IMAGE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
+              --source-ref refs/heads/main \
+              --deny-self-hosted-runners; then
+            echo "OK: built and signed by our build workflow from main."
+          else
+            echo "::error::No signed build record from our pipeline, so this image cannot be deployed."
+            exit 1
+          fi
+      - name: Deploy to production (demo stand-in, no real cloud behind it)
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: echo "Deploying $IMAGE"
